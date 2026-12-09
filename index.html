@@ -6390,9 +6390,10 @@ async function absenden() {
     } else if (modus === "neu") {
       const r = await anfrage("/auth/v1/signup", { method: "POST", body: JSON.stringify({ email: mail, password: pw, data: { name: wert("t-name"), klassencode: wert("t-code").toUpperCase() } }) });
       if (r && r.access_token) { merkeSitzung(r); await nachAnmeldung(); }
-      else zeigeTor("an", "Konto angelegt. Bitte bestätigen Sie Ihre E-Mail-Adresse über den Link in Ihrem Postfach und melden Sie sich dann an.");
+      else { schreib("erwartet", Date.now()); zeigeTor("an", "Konto angelegt. Bitte bestätigen Sie Ihre E-Mail-Adresse über den Link in Ihrem Postfach und melden Sie sich dann an."); }
     } else if (modus === "vergessen") {
       await anfrage("/auth/v1/recover?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { method: "POST", body: JSON.stringify({ email: mail }) });
+      schreib("erwartet", Date.now());
       zeigeTor("an", "Wenn es zu dieser Adresse ein Konto gibt, ist der Link unterwegs. Er gilt eine Stunde.");
     } else {
       await anfrage("/auth/v1/user", { method: "PUT", body: JSON.stringify({ password: pw }) }, true);
@@ -6532,7 +6533,15 @@ async function start() {
   if (!CFG || !CFG.url || !CFG.key) { zeigeTor("an"); zeigeFehler("Der Server ist noch nicht eingerichtet."); return; }
   const h = location.hash;
   if (/(^|[#&])access_token=/.test(h)) {
-    const q = new URLSearchParams(h.slice(1));
+    const q = new URLSearchParams(h.slice(1)), art = q.get("type"), erwartet = Date.now() - (lies("erwartet") || 0) < 7 * 864e5;
+    /* Schutz vor untergeschobenen Anmeldelinks: Ein Link aus einer E-Mail meldet nur an, wenn er auf diesem Gerät angefordert wurde.
+       Sonst bleibt die Bestätigung gültig, angemeldet wird aber von Hand. Beim Passwort-Link steht die E-Mail-Adresse sichtbar im Formular. */
+    if (art !== "recovery" && !erwartet) {
+      history.replaceState(null, "", location.pathname + location.search);
+      zeigeTor("an", art === "signup" ? "Ihre E-Mail-Adresse ist bestätigt. Bitte melden Sie sich an." : "Bitte melden Sie sich an.");
+      return;
+    }
+    schreib("erwartet", null);
     merkeSitzung({ access_token: q.get("access_token"), refresh_token: q.get("refresh_token"), expires_at: Number(q.get("expires_at")) || 0, expires_in: q.get("expires_in") });
     history.replaceState(null, "", location.pathname + location.search);
     try { const u = await anfrage("/auth/v1/user", { method: "GET" }, true); const s = lies("sitzung"); s.user = u; schreib("sitzung", s); } catch (e) { /* weiter */ }
